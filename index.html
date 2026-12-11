@@ -1,39 +1,163 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DGE Trading — Internal Catalogue & Ops Portal</title>
+  <title>DGE Trading — Internal Operations & Catalogue Portal</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 2rem auto; max-width: 920px; color: #1f2937; padding: 0 1rem; }
-    header { border-bottom: 2px solid #e5e7eb; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #1f2937; margin: 0; padding: 2rem; }
+    .container { max-width: 960px; margin: 0 auto; background: #fff; padding: 1.75rem; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+    h1 { margin-top: 0; font-size: 1.5rem; color: #111827; }
+    .status-bar { display: flex; justify-content: space-between; align-items: center; background: #eef2ff; padding: 0.65rem 1rem; border-radius: 6px; margin-bottom: 1.25rem; font-size: 0.9rem; }
     .controls { display: flex; gap: 0.75rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
-    input, select, button { padding: 0.55rem 0.75rem; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.95rem; }
+    input, select, button { padding: 0.55rem 0.8rem; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.95rem; }
     button { background: #1d4ed8; color: #fff; border: none; cursor: pointer; font-weight: 600; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 1.5rem; }
-    th, td { text-align: left; padding: 0.65rem; border-bottom: 1px solid #e5e7eb; }
+    button:hover { background: #1e40af; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+    th, td { text-align: left; padding: 0.75rem; border-bottom: 1px solid #e5e7eb; }
     th { background: #f9fafb; font-size: 0.85rem; text-transform: uppercase; color: #4b5563; }
+    .badge { padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    .IN_STOCK { background: #dcfce7; color: #166534; }
+    .LOW_STOCK { background: #fef3c7; color: #92400e; }
+    .OUT_OF_STOCK { background: #fee2e2; color: #991b1b; }
+    #feedback { margin-top: 1rem; font-weight: 500; }
   </style>
 </head>
 <body>
-  <header>
-    <h1>DGE Trading — Product Catalogue & Internal Order Portal</h1>
-    <p>Search active SKUs, check warehouse stock status, and validate internal dispatch requests.</p>
-  </header>
-  <div class="controls">
-    <input id="searchInput" type="text" placeholder="Search by SKU or product name..." />
-    <select id="categorySelect">
-      <option value="ALL">All Categories</option>
-      <option value="Networking">Networking</option>
-      <option value="Hardware">Hardware</option>
-      <option value="Supplies">Supplies</option>
-    </select>
+  <div class="container">
+    <h1>DGE Trading — Internal Catalogue & Stock Operations</h1>
+    <div class="status-bar">
+      <span id="apiStatus">Checking backend API (http://127.0.0.1:8000)...</span>
+      <button type="button" onclick="loadCatalogue()">Refresh Catalogue</button>
+    </div>
+
+    <div class="controls">
+      <input type="text" id="searchInput" placeholder="Search by SKU or product name..." oninput="renderTable()" />
+      <select id="categorySelect" onchange="renderTable()">
+        <option value="ALL">All Categories</option>
+        <option value="Networking">Networking</option>
+        <option value="Hardware">Hardware</option>
+        <option value="Supplies">Supplies</option>
+      </select>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>SKU</th>
+          <th>Product</th>
+          <th>Category</th>
+          <th>Unit Price</th>
+          <th>Stock</th>
+          <th>Status</th>
+          <th>Internal Order</th>
+        </tr>
+      </thead>
+      <tbody id="catalogueBody"></tbody>
+    </table>
+
+    <p id="feedback"></p>
   </div>
-  <table>
-    <thead>
-      <tr><th>SKU</th><th>Product</th><th>Category</th><th>Unit Price</th><th>Stock</th><th>Status</th></tr>
-    </thead>
-    <tbody id="catalogueBody"></tbody>
-  </table>
+
+  <script>
+    const API_BASE = "http://127.0.0.1:8000";
+    let isApiOnline = false;
+    let items = [
+      { sku: "DGE-101", name: "Industrial Router", category: "Networking", unit_price: 149.5, stock_qty: 12 },
+      { sku: "DGE-202", name: "Barcode Scanner", category: "Hardware", unit_price: 89.0, stock_qty: 3 },
+      { sku: "DGE-303", name: "Thermal Label Roll", category: "Supplies", unit_price: 12.0, stock_qty: 0 }
+    ];
+
+    function getStockStatus(qty) {
+      if (qty <= 0) return "OUT_OF_STOCK";
+      if (qty < 5) return "LOW_STOCK";
+      return "IN_STOCK";
+    }
+
+    async function loadCatalogue() {
+      const statusEl = document.getElementById("apiStatus");
+      try {
+        const res = await fetch(`${API_BASE}/products`);
+        if (!res.ok) throw new Error("API error");
+        const data = await res.json();
+        isApiOnline = true;
+        statusEl.textContent = `Connected to FastAPI Backend (${data.length} items loaded)`;
+        if (data.length > 0) items = data;
+      } catch {
+        isApiOnline = false;
+        statusEl.textContent = "Offline Demo Mode (start uvicorn on port 8000 for live DB sync)";
+      }
+      renderTable();
+    }
+
+    async function submitOrder(sku) {
+      const feedback = document.getElementById("feedback");
+      const qtyInput = document.getElementById(`qty-${sku}`);
+      const qty = parseInt(qtyInput.value, 10);
+      const item = items.find(i => i.sku === sku);
+
+      if (!item || !Number.isInteger(qty) || qty <= 0) {
+        feedback.textContent = "Please enter a valid positive quantity.";
+        return;
+      }
+      if (qty > item.stock_qty) {
+        feedback.textContent = `Insufficient stock for ${sku} (available: ${item.stock_qty}).`;
+        return;
+      }
+
+      if (isApiOnline) {
+        const res = await fetch(`${API_BASE}/products/${sku}/stock`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ delta: -qty })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          feedback.textContent = `API error: ${err.detail}`;
+          return;
+        }
+        const updated = await res.json();
+        item.stock_qty = updated.stock_qty;
+      } else {
+        item.stock_qty -= qty;
+      }
+
+      const total = (item.unit_price * qty).toFixed(2);
+      feedback.textContent = `Order confirmed: ${qty}x ${item.name} (${sku}) — Total: €${total}`;
+      renderTable();
+    }
+
+    function renderTable() {
+      const query = document.getElementById("searchInput").value.trim().toLowerCase();
+      const cat = document.getElementById("categorySelect").value;
+      const body = document.getElementById("catalogueBody");
+
+      const filtered = items.filter(i => {
+        const matchCat = cat === "ALL" || i.category.toLowerCase() === cat.toLowerCase();
+        const matchQuery = !query || i.sku.toLowerCase().includes(query) || i.name.toLowerCase().includes(query);
+        return matchCat && matchQuery;
+      });
+
+      body.innerHTML = filtered.map(i => {
+        const status = getStockStatus(i.stock_qty);
+        return `
+          <tr>
+            <td><strong>${i.sku}</strong></td>
+            <td>${i.name}</td>
+            <td>${i.category}</td>
+            <td>€${Number(i.unit_price).toFixed(2)}</td>
+            <td>${i.stock_qty}</td>
+            <td><span class="badge ${status}">${status.replace("_", " ")}</span></td>
+            <td>
+              <input type="number" id="qty-${i.sku}" min="1" max="${i.stock_qty}" value="1" style="width:60px" ${i.stock_qty === 0 ? "disabled" : ""} />
+              <button type="button" onclick="submitOrder('${i.sku}')" ${i.stock_qty === 0 ? "disabled" : ""}>Order</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    loadCatalogue();
+  </script>
 </body>
 </html>
